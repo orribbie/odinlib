@@ -1,0 +1,42 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12,<4"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "odinlib"
+version = "0.1.0"
+description = "Python driver for the Manifold Odin 1 LiDAR SLAM sensor (no ROS), with the Odin SDK that matches your device firmware"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "orribbie" }]
+keywords = ["odin", "odin1", "manifold", "lidar", "slam", "robotics", "pybind11"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering",
+]
+dependencies = ["numpy>=1.21"]
+
+[project.optional-dependencies]
+image = ["pillow>=9"]      # decode JPEG camera frames
+test = ["pytest>=7", "pillow>=9", "pybind11>=2.12,<4"]
+
+[project.scripts]
+odinlib = "odinlib.cli:main"
+
+[project.urls]
+Repository = "https://github.com/orribbie/odinlib"
+Issues = "https://github.com/orribbie/odinlib/issues"
+
+[tool.scikit-build]
+cmake.version = ">=3.19"
+cmake.build-type = "Release"
+wheel.packages = ["src/odinlib"]
+sdist.exclude = [".github", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

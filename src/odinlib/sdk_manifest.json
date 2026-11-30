@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "repository": "https://github.com/manifoldsdk/odin_ros_driver",
+  "license": "Apache-2.0",
+  "sdks": [
+    {
+      "id": "0.10.5",
+      "tag": "v0.10.5_20260525",
+      "commit": "7c97ac245fd0e4c9cbd21ec7e5c17f6b336a845b",
+      "min_firmware": "0.10.0",
+      "note": "README of this tag: required device firmware v0.10.0.",
+      "sha256": {
+        "include/lidar_api.h": "df4a4764fface3c1eaf0376f122dca5dd10be1b0d8581b4be01e33e9d789c426",
+        "include/lidar_api_type.h": "abf60efd8bd9a17f518882ffda4d62a9a084cbb57aea2ed803cfae1f4e8fedfa",
+        "lib/liblydHostApi_arm.a": "e4ffa59a2d5ee04720f079e575e91009ae13fc3e9e3752454fffa03cc599d0bc",
+        "lib/liblydHostApi_amd.a": "1fa06495f7fff107fb212e6fdd754b3b08a6d651d913da974034155347ab3415"
+      }
+    },
+    {
+      "id": "0.12.0",
+      "tag": "0.12.0",
+      "commit": "388440c977af579ea81c3c242ab36fb958d3be82",
+      "min_firmware": "0.12.0",
+      "note": "CHANGELOG (v0.11.0): minimum firmware 0.12.0. The README of this tag says 0.11.11; the stricter number is used here.",
+      "sha256": {
+        "include/lidar_api.h": "23f5fd491bd817cb840af38a5b7283f75c2ba164d773f190cfe1df443d19b911",
+        "include/lidar_api_type.h": "303afe51a289fd8a693ec476a8f75cf03d70d20da6f3d7654539b0bfaf75084b",
+        "lib/liblydHostApi_arm.a": "66203d159235c0f9514e4e154c82cb5de42facd1a3a5b226dbaea812f955b73c",
+        "lib/liblydHostApi_amd.a": "09ca51c0f21f4af60fe801ff8e85eca4657536c46ec3079312cb6dd1760238af"
+      }
+    },
+    {
+      "id": "0.14.0",
+      "tag": "v0.14.0",
+      "commit": "6f993ccc4ccad9395bfc68bc3235f993d83c4fe6",
+      "min_firmware": "0.13.0",
+      "note": "README of this tag: required device firmware v0.13.0.",
+      "sha256": {
+        "include/lidar_api.h": "23f5fd491bd817cb840af38a5b7283f75c2ba164d773f190cfe1df443d19b911",
+        "include/lidar_api_type.h": "303afe51a289fd8a693ec476a8f75cf03d70d20da6f3d7654539b0bfaf75084b",
+        "lib/liblydHostApi_arm.a": "4e31dcf09afcd0c0028e3f424182195dad4fb1f5d631e1f7e6d066eabb344724",
+        "lib/liblydHostApi_amd.a": "6f557945afa792132f2c6c97518da653c1fdcb07b2f8bf4b3cfa9e4bb33aeabe"
+      }
+    },
+    {
+      "id": "0.14.5",
+      "tag": "v0.14.5",
+      "commit": "9487890acd648f1c7647576d1ad2b04dd7fd3677",
+      "min_firmware": "0.14.0",
+      "note": "README of this tag: required device firmware v0.14.0.",
+      "sha256": {
+        "include/lidar_api.h": "13d6a9ac20a747a3197009ea6f95fbb80e042092fe3d7f8b0d3baf5f8adac239",
+        "include/lidar_api_type.h": "7a606120c664dede35c0f31844bad6bb7a62f166a1a23b18c0eb9058bb50eb47",
+        "lib/liblydHostApi_arm.a": "1009b2230303e402ea69c027ec1c9fa530eb93404e845f236871ed0dd89bf70a",
+        "lib/liblydHostApi_amd.a": "5ce2a4c9abf0754df5a178186011ddc2f214432a7bcf532dc99d1e2b5f48a248"
+      }
+    }
+  ]
+}
