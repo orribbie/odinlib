@@ -17,7 +17,7 @@ in one install and uses the one that fits **your** device's firmware:
 ("up to" excludes that version.) You can read your firmware with `odinlib
 detect`, described below.
 
-> **Status: 0.1.0, early.** Checked on Linux aarch64 (a Jetson) with one Odin 1
+> **Status: 0.2.0, early.** Checked on Linux aarch64 (a Jetson) with one Odin 1
 > on firmware 0.12.0, using SDK 0.12.0:
 > - `odinlib detect`, with each of the four SDK releases
 > - SLAM mode: RGB, cloud and odometry at 10 Hz (14.5 Hz with `depth_odr=1`), IMU
@@ -27,7 +27,8 @@ detect`, described below.
 > - stopping with `stop()`, Ctrl-C and SIGTERM, and at the end of a program
 >
 > Not checked: the other SDK releases with the firmware they are for,
-> relocalization, `depth_odr=2`, and x86-64. Reports are welcome.
+> relocalization, `depth_odr=2`, the browser view with a device (only with a
+> simulated one), and x86-64. Reports are welcome.
 
 ## Install
 
@@ -85,6 +86,31 @@ export ODINLIB_FIRMWARE=0.12.0        # or OdinSensor(firmware="0.12.0")
 
 With none of these, the first `OdinSensor()` detects the firmware by itself.
 `OdinSensor(sdk="0.12.0")` picks an SDK release directly.
+
+## See it in the browser
+
+```bash
+pip install viser pillow
+odinlib view
+```
+
+Open http://localhost:8080, or `http://<address of that computer>:8080` on
+another one. The view shows the Odin's pose and path, the current cloud, the map
+the clouds add up to, the camera image and the rate of every stream. It also says
+what is missing, for example when no cloud arrives because the sensor is covered.
+It only reads the Odin; Ctrl-C stops it.
+
+`--voxel 0.05` makes the map coarser, `--max-range 4` leaves out far points,
+`--port` picks another port, and `--host 127.0.0.1` keeps the view (and the
+camera image) on this computer. In your own program:
+
+```python
+from odinlib import OdinSensor
+from odinlib.viewer import OdinViewer
+
+with OdinSensor() as odin:
+    OdinViewer(odin).run()
+```
 
 ## Use
 
