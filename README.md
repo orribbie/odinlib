@@ -127,7 +127,7 @@ as a dictionary (numpy arrays inside) or `None` if none has arrived yet.
 | `relocalization_map=None` | a saved map to localize in (sets `map_mode=2`) |
 | `depth_odr=None` | depth rate: 0 = 10 Hz (the device's default), 1 = 14.5 Hz, 2 = 29 Hz |
 
-Helpers turn frames into ready-to-use arrays:
+Helpers turn frames (once they have arrived) into ready-to-use arrays:
 
 ```python
 from odinlib import cloud_to_points, decode_image, pose_to_matrix

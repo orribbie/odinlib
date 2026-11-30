@@ -10,12 +10,18 @@ import numpy as np
 CLOUD_UNIT_M = 1e-4
 
 
+def _check(frame: dict | None, getter: str) -> dict:
+    if frame is None:
+        raise ValueError(f"no frame: {getter} returned None because none has arrived yet")
+    return frame
+
+
 def cloud_to_points(cloud: dict) -> tuple[np.ndarray, np.ndarray]:
     """(xyz, rgb) of a `get_cloud()` frame: xyz (n, 3) float32 in metres, rgb (n, 3) uint8.
 
     The points are in the Odin's map frame, Z up.
     """
-    raw = np.asarray(cloud["xyzrgba"], dtype=np.int32)
+    raw = np.asarray(_check(cloud, "get_cloud()")["xyzrgba"], dtype=np.int32)
     xyz = raw[:, :3].astype(np.float32) * np.float32(CLOUD_UNIT_M)
     rgb = (raw[:, 3:6] & 0xFF).astype(np.uint8)
     return xyz, rgb
@@ -23,7 +29,7 @@ def cloud_to_points(cloud: dict) -> tuple[np.ndarray, np.ndarray]:
 
 def pose_to_matrix(odom: dict) -> np.ndarray:
     """4x4 matrix of a `get_odom()` / `get_odom_hf()` frame: sensor pose in the map frame (metres)."""
-    x, y, z, w = (float(v) for v in odom["quat_xyzw"])
+    x, y, z, w = (float(v) for v in _check(odom, "get_odom()")["quat_xyzw"])
     norm = np.sqrt(x * x + y * y + z * z + w * w)
     if norm < 1e-12:
         x, y, z, w = 0.0, 0.0, 0.0, 1.0
@@ -42,15 +48,15 @@ def pose_to_matrix(odom: dict) -> np.ndarray:
 def decode_image(frame: dict) -> np.ndarray:
     """RGB image (height, width, 3) uint8 of a `get_rgb()` frame.
 
-    JPEG frames need Pillow (`pip install "odinlib[image]"`); NV12 frames need nothing extra.
+    JPEG frames need Pillow (`pip install pillow`); NV12 frames need nothing extra.
     """
-    data = np.asarray(frame["data"], dtype=np.uint8)
+    data = np.asarray(_check(frame, "get_rgb()")["data"], dtype=np.uint8)
     width, height = int(frame["width"]), int(frame["height"])
     if frame["is_jpeg"]:
         try:
             from PIL import Image
         except ImportError as exc:
-            raise ImportError('decoding a JPEG frame needs Pillow: pip install "odinlib[image]"') from exc
+            raise ImportError("decoding a JPEG frame needs Pillow: pip install pillow") from exc
         return np.asarray(Image.open(io.BytesIO(data.tobytes())).convert("RGB"))
     expected = width * height * 3 // 2
     if data.size != expected:

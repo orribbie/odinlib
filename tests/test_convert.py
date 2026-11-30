@@ -63,3 +63,11 @@ def test_jpeg_round_trip():
     frame = {"data": np.frombuffer(buffer.getvalue(), np.uint8), "width": 24, "height": 16, "is_jpeg": True}
     rgb = decode_image(frame)
     assert rgb.shape == (16, 24, 3) and abs(int(rgb[8, 8, 0]) - 200) < 8
+
+
+@pytest.mark.parametrize("helper, getter", [
+    (cloud_to_points, "get_cloud"), (pose_to_matrix, "get_odom"), (decode_image, "get_rgb"),
+])
+def test_missing_frame_is_explained(helper, getter):
+    with pytest.raises(ValueError, match=rf"{getter}\(\) returned None"):
+        helper(None)
