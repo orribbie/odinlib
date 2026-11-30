@@ -1,63 +1,86 @@
-"""A stand-in for OdinSensor that looks around in a made-up room (for test_viewer.py)."""
+"""A stand-in for OdinSensor that looks around in a made-up room in which a person walks
+(for test_viewer.py)."""
 
 import io
 import math
 
 import numpy as np
 
+EPOCH = 1_700_000_000_000_000_000           # ns, so that the timestamps look like the device's
+PERSON = (150, 60, 200)
+
+
+# The room, and the boxes in it: (low corner, high corner, colour).
+ROOM = np.array([-4.0, -3.0, -1.5]), np.array([4.0, 3.0, 1.2])
+BOXES = [
+    ((1.8, 0.9, -1.5), (2.6, 1.5, -0.3), (200, 60, 50)),
+    ((-2.0, -2.15, -1.5), (-1.0, -1.45, -0.7), (60, 120, 210)),
+    ((3.0, -2.5, -1.5), (3.5, -2.0, 0.3), (70, 170, 90)),
+]
+BODY_RADIUS, BODY_TOP = 0.22, 0.2
+
+
+def directions():
+    """One direction per pixel of a 256 x 192, 120 x 90 degree sensor (x forward, y left, z up)."""
+    azimuth, elevation = np.meshgrid(np.radians((np.arange(256) + 0.5) / 256 * 120 - 60),
+                                     np.radians((np.arange(192) + 0.5) / 192 * 90 - 45))
+    return np.stack([np.cos(elevation) * np.cos(azimuth), np.cos(elevation) * np.sin(azimuth),
+                     np.sin(elevation)], axis=-1).reshape(-1, 3)
+
+
+def cast(origin, rays, person):
+    """(distance, colour) of what each ray hits first."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        to_walls = np.where(rays > 0, ROOM[1] - origin, ROOM[0] - origin) / rays
+        axis = np.argmin(to_walls, axis=1)
+        distance = to_walls[np.arange(len(rays)), axis]
+        at = origin + distance[:, None] * rays
+        colour = np.array([(180, 195, 205), (205, 200, 190), (235, 235, 235)], float)[axis]
+        floor = (axis == 2) & (rays[:, 2] < 0)
+        dark = (np.floor(at[:, 0]) + np.floor(at[:, 1])) % 2 > 0
+        colour[floor] = np.where(dark[floor, None], (120, 100, 80), (150, 130, 105))
+        for low, high, paint in BOXES:
+            near, far = (np.asarray(low) - origin) / rays, (np.asarray(high) - origin) / rays
+            enter, leave = np.minimum(near, far).max(axis=1), np.maximum(near, far).min(axis=1)
+            hit = (enter > 0) & (enter < leave) & (enter < distance)
+            distance[hit], colour[hit] = enter[hit], paint
+        if person is not None:
+            offset, flat = origin[:2] - person[:2], rays[:, :2]
+            a, b = (flat ** 2).sum(axis=1), (flat * offset).sum(axis=1)
+            root = b ** 2 - a * ((offset ** 2).sum() - BODY_RADIUS ** 2)
+            enter = (-b - np.sqrt(root)) / a
+            hit = (root > 0) & (enter > 0) & (enter < distance) & (origin[2] + enter * rays[:, 2] < BODY_TOP)
+            distance[hit], colour[hit] = enter[hit], PERSON
+    return distance, colour
+
 
 class FakeOdin:
     sdk = "0.12.0"
     problem = "The Odin was disconnected."
 
-    def __init__(self, jpeg: bool = True, clouds: bool = True, poses: bool = True):
+    def __init__(self, jpeg=True, clouds=True, poses=True, person=False, turning=True):
         self.time = 0.0
         self.is_connected = True
-        self.jpeg, self.clouds, self.poses = jpeg, clouds, poses
-        rng = np.random.default_rng(1)
-        self.room = np.concatenate([self._room(rng), self._box(rng, (2.2, 1.2, -0.9), (0.8, 0.6, 1.2), (200, 60, 50)),
-                                    self._box(rng, (-1.5, -1.8, -1.1), (1.0, 0.7, 0.8), (60, 120, 210)),
-                                    self._box(rng, (2.5, -2.0, -0.6), (0.5, 0.5, 1.8), (70, 170, 90))])
+        self.saved = []
+        self.jpeg, self.clouds, self.poses, self.person, self.turning = jpeg, clouds, poses, person, turning
+        self.rays = directions()
 
-    @staticmethod
-    def _room(rng, size=(8.0, 6.0, 2.7), floor=-1.5, n=160_000):
-        x, y, z = size
-        area = np.array([x * y, x * z, x * z, y * z, y * z])
-        side = rng.choice(5, n, p=area / area.sum())
-        u, v = rng.random(n), rng.random(n)
-        points = np.empty((n, 3))
-        colours = np.empty((n, 3))
-        for index in range(5):
-            at = side == index
-            if index == 0:
-                points[at] = np.c_[(u[at] - 0.5) * x, (v[at] - 0.5) * y, np.full(at.sum(), floor)]
-                tiles = (np.floor(points[at, 0]) + np.floor(points[at, 1])) % 2
-                colours[at] = np.where(tiles[:, None] > 0, (150, 130, 105), (120, 100, 80))
-            elif index < 3:
-                points[at] = np.c_[(u[at] - 0.5) * x, np.full(at.sum(), (1.5 - index) * y), floor + v[at] * z]
-                colours[at] = (205, 200, 190)
-            else:
-                points[at] = np.c_[np.full(at.sum(), (3.5 - index) * x), (u[at] - 0.5) * y, floor + v[at] * z]
-                colours[at] = (180, 195, 205)
-        return np.c_[points + rng.normal(0, 0.004, points.shape), colours]
-
-    @staticmethod
-    def _box(rng, centre, size, colour, n=9000):
-        points = (rng.random((n, 3)) - 0.5) * size
-        axis = rng.integers(0, 3, n)
-        points[np.arange(n), axis] = np.sign(rng.random(n) - 0.5) * np.asarray(size)[axis] / 2
-        return np.c_[points + centre, np.tile(np.asarray(colour) * (0.8 + 0.2 * rng.random()), (n, 1))]
+    def person_at(self):
+        """Walks through the view of the sensor and leaves after 5 s."""
+        return np.array([2.2, -1.5 + 0.4 * self.time]) if self.person and self.time < 5 else None
 
     # -------------------------------------------------------- like OdinSensor
 
     def yaw(self):
-        return 0.5 * self.time
+        return 0.5 * self.time if self.turning else 0.0
 
     def position(self):
-        return np.array([1.0 * math.cos(0.3 * self.time) - 1.0, 1.0 * math.sin(0.3 * self.time), 0.05 * math.sin(self.time)])
+        if not self.turning:
+            return np.zeros(3)
+        return np.array([math.cos(0.3 * self.time) - 1.0, math.sin(0.3 * self.time), 0.05 * math.sin(self.time)])
 
     def _count(self, per_second):
-        return int(self.time * per_second)
+        return int(round(self.time * per_second, 6))
 
     def connected(self):
         return self.is_connected
@@ -73,7 +96,7 @@ class FakeOdin:
         if not self.poses or self.time == 0:
             return None
         half = self.yaw() / 2
-        return {"timestamp_ns": int(self.time * 1e9), "pos": self.position(),
+        return {"timestamp_ns": EPOCH + int(self.time * 1e9), "pos": self.position(),
                 "quat_xyzw": [0.0, 0.0, math.sin(half), math.cos(half)]}
 
     get_odom_hf = get_odom
@@ -81,22 +104,23 @@ class FakeOdin:
     def get_cloud(self):
         if not self.clouds or self.time == 0:
             return None
-        offset = self.room[:, :3] - self.position()
-        angle = np.arctan2(offset[:, 1], offset[:, 0]) - self.yaw()
-        seen = np.abs(np.angle(np.exp(1j * angle))) < math.radians(60)
-        chosen = np.flatnonzero(seen)
-        chosen = np.random.default_rng(self._count(10)).choice(chosen, min(20_000, len(chosen)), replace=False)
-        raw = np.zeros((len(chosen), 7), np.int32)
-        raw[:, :3] = np.rint(self.room[chosen, :3] * 1e4)
-        raw[:, 3:6] = self.room[chosen, 3:]
-        return {"timestamp": self._count(10), "n": len(raw), "xyzrgba": raw}
+        yaw, origin = self.yaw(), self.position()
+        turn = np.array([[math.cos(yaw), -math.sin(yaw), 0], [math.sin(yaw), math.cos(yaw), 0], [0, 0, 1]])
+        rays = self.rays @ turn.T
+        distance, colour = cast(origin, rays, self.person_at())
+        distance = distance + np.random.default_rng(self._count(10)).normal(0, 0.004, len(distance))
+        raw = np.zeros((len(rays), 7), np.int32)
+        raw[:, :3] = np.rint((origin + distance[:, None] * rays) * 1e4)
+        raw[:, 3:6] = colour
+        return {"timestamp": EPOCH + self._count(10) * 100_000_000, "n": len(raw), "xyzrgba": raw}
 
     def get_rgb(self):
         if self.time == 0:
             return None
         width, height = 1600, 1296
+        stamp = EPOCH + self._count(10) * 100_000_000
         if not self.jpeg:
-            return {"timestamp": self._count(10), "width": width, "height": height, "is_jpeg": False,
+            return {"timestamp": stamp, "width": width, "height": height, "is_jpeg": False,
                     "data": np.full(width * height * 3 // 2, 128, np.uint8)}
         from PIL import Image
 
@@ -105,5 +129,9 @@ class FakeOdin:
         image[..., 0], image[..., 1], image[..., 2] = column, np.arange(height)[:, None] / height * 255, 90
         buffer = io.BytesIO()
         Image.fromarray(image).save(buffer, "JPEG")
-        return {"timestamp": self._count(10), "width": width, "height": height, "is_jpeg": True,
+        return {"timestamp": stamp, "width": width, "height": height, "is_jpeg": True,
                 "data": np.frombuffer(buffer.getvalue(), np.uint8)}
+
+    def save_map(self, directory, file_name="map.bin", timeout_ms=0):
+        self.saved.append((directory, file_name))
+        return 0

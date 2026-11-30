@@ -17,7 +17,7 @@ in one install and uses the one that fits **your** device's firmware:
 ("up to" excludes that version.) You can read your firmware with `odinlib
 detect`, described below.
 
-> **Status: 0.2.0, early.** Checked on Linux aarch64 (a Jetson) with one Odin 1
+> **Status: 0.1.1, early.** Checked on Linux aarch64 (a Jetson) with one Odin 1
 > on firmware 0.12.0, using SDK 0.12.0:
 > - `odinlib detect`, with each of the four SDK releases
 > - SLAM mode: RGB, cloud and odometry at 10 Hz (14.5 Hz with `depth_odr=1`), IMU
@@ -95,22 +95,38 @@ odinlib view
 ```
 
 Open http://localhost:8080, or `http://<address of that computer>:8080` on
-another one. The view shows the Odin's pose and path, the current cloud, the map
-the clouds add up to, the camera image and the rate of every stream. It also says
-what is missing, for example when no cloud arrives because the sensor is covered.
-It only reads the Odin; Ctrl-C stops it.
+another one. The view builds a coloured voxel map from the clouds, removes what
+has moved from it, and shows the Odin's pose and path, the camera image and the
+rate of every stream. It also says what is missing, for example when no cloud
+arrives because the sensor is covered. Ctrl-C stops it.
 
-`--voxel 0.05` makes the map coarser, `--max-range 4` leaves out far points,
-`--port` picks another port, and `--host 127.0.0.1` keeps the view (and the
-camera image) on this computer. In your own program:
+| Control | |
+|---|---|
+| Cloud display | the accumulated map, or only the latest frame |
+| Max range, Min hits | leave out far points; frames that must hit a voxel before it appears |
+| Dynamic removal | take out voxels that the sensor now sees through |
+| Trail decay TTL | take out new voxels that are not seen again in this time, such as the trail of a passing person |
+| Show dynamic clearing | flash what is taken out in red |
+| Appearance | point shape (square, circle, rounded, diamond, sparkle), point size, flat or gradient shading, path and camera on or off |
+| Reset map, Look at the Odin | |
+| Save | the map as a PLY file, or the Odin's own map (.bin) to localize in later |
+
+`odinlib view --help` lists the options, for example `--voxel 0.05` for a coarser
+map, `--relocalization-map FILE`, or `--host 127.0.0.1` to keep the view (and the
+camera image) on this computer.
+
+In your own program:
 
 ```python
 from odinlib import OdinSensor
 from odinlib.viewer import OdinViewer
 
 with OdinSensor() as odin:
-    OdinViewer(odin).run()
+    OdinViewer(odin, voxel=0.05, point_shape="circle").run()
 ```
+
+The map is also there on its own, without viser: `odinlib.voxel_map.VoxelMap`
+with `update()`, `carve()`, `decay()` and `points()`.
 
 ## Use
 

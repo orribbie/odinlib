@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "odinlib"
-version = "0.2.0"
+version = "0.1.1"
 description = "Python driver for the Manifold Odin 1 LiDAR SLAM sensor (no ROS), with the Odin SDK that matches your device firmware"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -23,8 +23,8 @@ dependencies = ["numpy>=1.21"]
 
 [project.optional-dependencies]
 image = ["pillow>=9"]      # decode JPEG camera frames
-view = ["viser>=1.0", "pillow>=9"]      # odinlib view
-test = ["pytest>=7", "pillow>=9", "viser>=1.0", "pybind11>=2.12,<4"]
+view = ["viser>=1.0.30", "pillow>=9"]   # odinlib view
+test = ["pytest>=7", "pillow>=9", "viser>=1.0.30", "pybind11>=2.12,<4"]
 
 [project.scripts]
 odinlib = "odinlib.cli:main"

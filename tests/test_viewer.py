@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import textwrap
+import time
 
 import numpy as np
 import pytest
@@ -13,10 +14,10 @@ import pytest
 pytest.importorskip("viser")
 pytest.importorskip("PIL")
 
-from fake_odin import FakeOdin  # noqa: E402
+from fake_odin import PERSON, FakeOdin  # noqa: E402
 
 import odinlib.viewer as viewer_module  # noqa: E402
-from odinlib.viewer import OdinViewer, VoxelMap, thumbnail  # noqa: E402
+from odinlib.viewer import POINT_SHAPES, OdinViewer, seconds, thumbnail, write_ply  # noqa: E402
 
 
 def free_port() -> int:
@@ -26,17 +27,17 @@ def free_port() -> int:
 
 
 @pytest.fixture
-def open_viewer():
+def open_viewer(tmp_path):
     """Returns open(fake) -> (viewer, run); run(seconds) lets that much time pass."""
     viewers = []
 
     def start(fake, **options):
-        viewer = OdinViewer(fake, port=free_port(), host="127.0.0.1", **options)
+        viewer = OdinViewer(fake, port=free_port(), host="127.0.0.1", save_dir=str(tmp_path / "maps"), **options)
         viewers.append(viewer)
         begin = viewer._started
 
-        def run(seconds, step=0.25):
-            for _ in range(int(seconds / step)):
+        def run(duration, step=0.1):
+            for _ in range(round(duration / step)):
                 fake.time += step
                 viewer._clock = lambda: begin + fake.time
                 viewer.update()
@@ -48,25 +49,13 @@ def open_viewer():
         viewer.server.stop()
 
 
-def test_voxel_map_keeps_one_point_per_cube():
-    voxels = VoxelMap(0.1)
-    xyz = np.array([[0.01, 0.02, 0.03], [0.04, 0.05, 0.06], [-0.01, 0.02, 0.03], [5.0, -7.0, 2.0]], np.float32)
-    rgb = np.array([[1, 1, 1], [2, 2, 2], [3, 3, 3], [4, 4, 4]], np.uint8)
-    points, colours = voxels.add(xyz, rgb)
-    assert len(voxels) == len(points) == 3 and sorted(colours[:, 0].tolist()) == [1, 3, 4]
-    points, colours = voxels.add(xyz + 0.001, rgb)
-    assert len(points) == 0 and len(voxels) == 3
-    points, colours = voxels.add(np.array([[1.0, 1.0, 1.0], [0.05, 0.05, 0.05]], np.float32), rgb[:2])
-    assert points.tolist() == [[1.0, 1.0, 1.0]] and len(voxels) == 4
-    assert np.all(np.diff(voxels._cells) > 0)
+def person_points(viewer) -> np.ndarray:
+    """The person in the map, above the ankles: there the floor is too close behind to clear them."""
+    xyz, rgb = viewer._map.points()
+    return xyz[(rgb == PERSON).all(axis=1) & (xyz[:, 2] > -1.2)]
 
 
-def test_voxel_map_stops_at_its_limit():
-    voxels = VoxelMap(0.1, limit=5)
-    xyz = np.arange(24, dtype=np.float32).reshape(8, 3)
-    assert len(voxels.add(xyz, np.zeros((8, 3), np.uint8))[0]) == 5
-    assert len(voxels.add(xyz + 100, np.zeros((8, 3), np.uint8))[0]) == 0 and len(voxels) == 5
-
+# ------------------------------------------------------------------- helpers
 
 @pytest.mark.parametrize("jpeg", [True, False])
 def test_thumbnail(jpeg):
@@ -77,65 +66,201 @@ def test_thumbnail(jpeg):
     assert abs(image.shape[1] / image.shape[0] - 1600 / 1296) < 0.02
 
 
-def test_shows_pose_cloud_map_image_and_rates(open_viewer):
+def test_seconds():
+    assert seconds(1_700_000_000_500_000_000) == 1_700_000_000.5
+    assert seconds(1_700_000_000_500) == 1_700_000.0005      # us since the device started
+    assert seconds(12) == 12.0
+
+
+def test_write_ply(tmp_path):
+    xyz = np.array([[1.5, -2.0, 0.25], [0.0, 0.5, 9.0]], np.float32)
+    rgb = np.array([[255, 0, 10], [1, 2, 3]], np.uint8)
+    write_ply(str(tmp_path / "map.ply"), xyz, rgb)
+    header, body = (tmp_path / "map.ply").read_bytes().split(b"end_header\n")
+    assert b"element vertex 2" in header and len(body) == 2 * 15
+    vertices = np.frombuffer(body, dtype=[("xyz", "<f4", 3), ("rgb", "u1", 3)])
+    assert np.array_equal(vertices["xyz"], xyz) and np.array_equal(vertices["rgb"], rgb)
+
+
+# ---------------------------------------------------------------------- view
+
+def test_shows_pose_map_image_and_rates(open_viewer):
     fake = FakeOdin()
     viewer, run = open_viewer(fake)
     run(8)
-    assert len(viewer._map) > 20_000 and viewer._chunks and viewer._cloud is not None
+    assert len(viewer._map) > 8_000 and len(viewer._blocks) > 4
     assert len(viewer._path) > 10
     assert np.allclose(viewer._frame.position, fake.position())
     assert viewer._image.image.shape[1] <= 640
     text = viewer._status.content
     assert "firmware 0.12.0, SDK 0.12.0" in text and "| Pose | 10.0 |" in text and "| IMU | 400.0 |" in text
     assert "covered" not in text and "No pose" not in text
-    shown = sum(len(chunk[1]) for chunk in viewer._chunks) + sum(len(p) for p, _ in viewer._pending)
-    assert shown == len(viewer._map)
-
-
-def test_controls(open_viewer):
-    viewer, run = open_viewer(FakeOdin())
-    run(3)
-    viewer._show_map.value = False
-    viewer._size.value = 0.01
-    viewer._apply_settings()
-    assert all(not chunk[0].visible and chunk[0].point_size == 0.01 for chunk in viewer._chunks)
-    viewer._build_map.value = False
-    before = len(viewer._map)
-    run(3)
-    assert len(viewer._map) == before
-    viewer._clear = True
     run(1)
-    assert len(viewer._map) == 0 and not viewer._chunks and len(viewer._path) < 10
-    viewer._build_map.value = True
+    viewer._update_map()
+    shown = sum(len(handle.points) for handle in viewer._blocks.values())
+    assert shown == len(viewer._map)                     # the browser has what the map has
+
+
+def test_a_person_leaves_no_trail(open_viewer):
+    fake = FakeOdin(person=True, turning=False)
+    viewer, run = open_viewer(fake, max_range=8.0)
+    run(4.5)
+    points = person_points(viewer)
+    assert len(points) > 100                             # the person is in the map ...
+    assert np.ptp(points[:, 1]) < 1.0                    # ... where it is now, not where it walked (1.8 m)
+    run(4)                                               # left after 5 s
+    assert len(person_points(viewer)) < 10
+    assert viewer._map.carved_total > 1000
+
+
+def test_without_dynamic_removal_the_trail_stays(open_viewer):
+    fake = FakeOdin(person=True, turning=False)
+    viewer, run = open_viewer(fake, max_range=8.0, dynamic=False)
+    run(6)
+    points = person_points(viewer)
+    assert len(points) > 1000 and np.ptp(points[:, 1]) > 2.0
+    assert viewer._map.carved_total == viewer._map.decayed_total == 0
+    viewer._dynamic.value = True
+    run(4)
+    assert len(person_points(viewer)) < 0.1 * len(points)
+
+
+def test_a_still_room_is_not_carved(open_viewer):
+    viewer, run = open_viewer(FakeOdin(turning=False))
+    run(4)
+    before = len(viewer._map)
+    run(6)
+    assert viewer._map.carved_total < 0.02 * before and len(viewer._map) > 0.97 * before
+
+
+def test_removed_points_flash(open_viewer):
+    fake = FakeOdin(person=True, turning=False)
+    viewer, run = open_viewer(fake, max_range=8.0)
+    run(3)
+    assert viewer._flash is None                         # off at first
+    viewer._show_removed.value = True
+    run(1)
+    assert viewer._flash is not None and len(viewer._flash.points) > 0
+    run(8)
+    assert viewer._flash is None                         # the person has left
+
+
+# ------------------------------------------------------------------ controls
+
+def test_appearance(open_viewer):
+    viewer, run = open_viewer(FakeOdin(turning=False))
     run(2)
-    assert len(viewer._map) > 0
+    for shape in POINT_SHAPES:
+        viewer._shape.value = shape
+        viewer._size.value = 2.0
+        viewer._flat.value = shape == "circle"
+        viewer._requests.add("style")
+        run(0.1)
+        for handle in viewer._blocks.values():
+            assert handle.point_shape == shape and abs(handle.point_size - 0.08) < 1e-6
+            # (viser 1.0.30 sends the shading, but does not read it back)
+            assert handle._impl.props.point_shading == ("flat" if shape == "circle" else "gradient")
+    viewer._show_path.value = False
+    run(1)
+    viewer._requests.add("style")
+    run(0.1)
+    assert not viewer._frustum.visible
+    viewer._update_map()
+    run(2)
+    assert all(handle.point_shape == POINT_SHAPES[-1] for handle in viewer._blocks.values())     # new ones too
 
 
-def test_small_chunks_are_put_together(open_viewer):
+def test_controls_are_connected(open_viewer):
     viewer, run = open_viewer(FakeOdin())
-    rng = np.random.default_rng(0)
-    for index in range(60):
-        points = rng.random((100, 3)).astype(np.float32) + (0, 0, 5 * index)
-        viewer._pending.append(viewer._map.add(points, np.zeros((100, 3), np.uint8)))
-        viewer._update_map()
-    assert len(viewer._chunks) <= 21
-    assert sum(len(chunk[1]) for chunk in viewer._chunks) == len(viewer._map)
+    for control in (viewer._mode, viewer._shape, viewer._size, viewer._flat, viewer._show_path, viewer._show_removed):
+        assert control._impl.update_cb
 
+
+def test_latest_frame(open_viewer):
+    viewer, run = open_viewer(FakeOdin(turning=False))
+    run(3)
+    viewer._mode.value = "Latest frame"
+    viewer._requests.add("style")
+    before = len(viewer._map)
+    run(5)
+    assert viewer._latest is not None and len(viewer._latest.points) == viewer._cloud_points > 1000
+    assert len(viewer._map) == before and not any(handle.visible for handle in viewer._blocks.values())
+    viewer._mode.value = "Accumulate"
+    viewer._requests.add("style")
+    run(1)
+    assert viewer._latest is None and all(handle.visible for handle in viewer._blocks.values())
+
+
+def test_max_range_and_min_hits(open_viewer):
+    fake = FakeOdin(turning=False)
+    viewer, run = open_viewer(fake, max_range=3.0, min_hits=8)
+    run(0.7)
+    assert len(viewer._map) == 0                         # seven frames
+    run(2)
+    xyz, _ = viewer._map.points()
+    assert len(xyz) > 1000 and np.linalg.norm(xyz, axis=1).max() < 3.05
+
+
+def test_reset(open_viewer):
+    viewer, run = open_viewer(FakeOdin(turning=False))
+    run(3)
+    old = len(viewer._map)
+    viewer._requests.add("reset")
+    viewer._odin.clouds = False
+    run(0.3)
+    assert old > 1000 and len(viewer._map) == 0 and not viewer._blocks and len(viewer._path) == 1
+
+
+def test_full_map(open_viewer):
+    viewer, run = open_viewer(FakeOdin(), max_points=2000, dynamic=False)
+    run(3)
+    size = len(viewer._map)
+    assert size >= 2000 and "full (reset to continue)" in viewer._status.content
+    run(3)
+    assert len(viewer._map) == size
+
+
+def test_save_ply(open_viewer, tmp_path):
+    viewer, run = open_viewer(FakeOdin(turning=False))
+    viewer._requests.add("ply")
+    run(0.1)
+    assert "empty" in viewer._saved.content
+    run(2)
+    viewer._requests.add("ply")
+    run(0.1)
+    saved = list((tmp_path / "maps").glob("odin_map_*.ply"))
+    assert len(saved) == 1 and saved[0].name in viewer._saved.content
+    assert saved[0].stat().st_size > 15 * 1000
+
+
+def test_save_device_map(open_viewer, tmp_path):
+    fake = FakeOdin(turning=False)
+    viewer, run = open_viewer(fake)
+    viewer._requests.add("device map")
+    run(0.1)
+    deadline = time.time() + 5
+    while "Saved" not in viewer._saved.content and time.time() < deadline:
+        time.sleep(0.02)
+    assert fake.saved and fake.saved[0][0] == str(tmp_path / "maps") and fake.saved[0][1].endswith(".bin")
+    assert "--relocalization-map" in viewer._saved.content
+
+
+# -------------------------------------------------------------------- status
 
 @pytest.mark.parametrize("options, text", [
     ({"clouds": False}, "the sensor is covered"),
     ({"poses": False}, "No pose"),
 ])
 def test_missing_streams_are_explained(open_viewer, options, text):
-    viewer, run = open_viewer(FakeOdin(**options))
+    viewer, run = open_viewer(FakeOdin(turning=False, **options))
     run(4)
-    assert text not in viewer._status.content        # not before it had time to start
+    assert text not in viewer._status.content            # not before it had time to start
     run(3)
     assert text in viewer._status.content
 
 
 def test_disconnected_odin_is_explained(open_viewer):
-    fake = FakeOdin()
+    fake = FakeOdin(turning=False)
     viewer, run = open_viewer(fake)
     run(2)
     fake.is_connected = False
@@ -143,7 +268,14 @@ def test_disconnected_odin_is_explained(open_viewer):
     assert "The Odin was disconnected." in viewer._status.content
 
 
-def test_command_runs_until_ctrl_c(tmp_path):
+def test_out_of_range_options_are_limited(open_viewer):
+    viewer, _ = open_viewer(FakeOdin(), max_range=100.0, min_hits=0, trail_ttl=0.0, point_scale=9.0)
+    assert (viewer._range.value, viewer._hits.value, viewer._ttl.value, viewer._size.value) == (15.0, 1, 0.5, 2.5)
+
+
+# ------------------------------------------------------------------- command
+
+def test_command_runs_until_ctrl_c():
     code = f"""
         import signal, sys, time
         signal.signal(signal.SIGINT, signal.default_int_handler)
@@ -153,10 +285,11 @@ def test_command_runs_until_ctrl_c(tmp_path):
         class Sensor(FakeOdin):
             begin = time.time()
             time = property(lambda self: time.time() - self.begin, lambda self, value: None)
-            def __enter__(self): return self
-            def __exit__(self, *exc): print("STOPPED", flush=True)
+            def start(self, **options): print("START", options, flush=True); return True
+            def stop(self): print("STOPPED", flush=True)
         odinlib.viewer.OdinSensor = Sensor
-        sys.exit(odinlib.cli.main(["view", "--host", "127.0.0.1", "--port", "{free_port()}"]))
+        sys.exit(odinlib.cli.main(["view", "--host", "127.0.0.1", "--port", "{free_port()}", "--map-mode", "0",
+                                   "--point-shape", "circle", "--no-dynamic"]))
     """
     process = subprocess.Popen([sys.executable, "-u", "-c", textwrap.dedent(code)], stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True)
@@ -165,8 +298,10 @@ def test_command_runs_until_ctrl_c(tmp_path):
         line = process.stdout.readline()
         assert line, output
         output += line
+    time.sleep(2)
     process.send_signal(signal.SIGINT)
     rest, _ = process.communicate(timeout=30)
+    assert "'map_mode': 0" in output
     assert process.returncode == 0 and "STOPPED" in rest and "Traceback" not in rest, rest
 
 
@@ -178,15 +313,18 @@ def test_command_without_viser(monkeypatch, capsys):
 
 
 def test_command_reports_a_missing_odin(monkeypatch, capsys):
-    from odinlib import OdinConnectionError, cli
+    from odinlib import cli
 
     class Sensor:
-        def __enter__(self):
-            raise OdinConnectionError("The Odin did not connect in time.")
+        problem = "The Odin did not connect in time."
+        stopped = False
 
-        def __exit__(self, *exc):
-            pass
+        def start(self, **options):
+            return False
+
+        def stop(self):
+            Sensor.stopped = True
 
     monkeypatch.setattr(viewer_module, "OdinSensor", Sensor)
-    assert cli.main(["view"]) == 1
+    assert cli.main(["view"]) == 1 and Sensor.stopped
     assert "did not connect in time" in capsys.readouterr().err
