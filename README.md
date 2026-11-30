@@ -185,6 +185,7 @@ Other firmware has not been tested. `start(after_raw=True)` tries it anyway.
   `multiprocessing`, open the Odin in the process that reads it, or use the
   "spawn" start method.
 - If the Odin is unplugged, `connected()` turns False and `problem` says so.
+- A covered sensor delivers no cloud, while the pose and the IMU keep coming.
 - The SDK prints log lines to the terminal. `Unknown stream type: 7` (its
   reaction to the request for high-rate odometry, which is delivered anyway)
   and the `SCHED_FIFO` warnings (it is not running as root) are harmless.
