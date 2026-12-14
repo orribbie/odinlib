@@ -37,7 +37,7 @@ Issues = "https://github.com/orribbie/odinlib/issues"
 cmake.version = ">=3.19"
 cmake.build-type = "Release"
 wheel.packages = ["src/odinlib"]
-sdist.exclude = [".github", "tests"]
+sdist.exclude = [".github", "docs", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

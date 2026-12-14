@@ -3,6 +3,11 @@
 Python driver for the [Manifold Odin 1](https://github.com/manifoldsdk/odin_ros_driver)
 LiDAR + camera SLAM sensor, without ROS.
 
+<p align="center">
+  <a href="docs/odinlib-drive-loop.mp4"><img src="docs/odinlib-drive-loop.webp" width="640" alt="A coloured map seen from above, growing while an Odin 1 is driven through a building"></a><br>
+  <em>A map from the Odin's pose and coloured clouds, on a drive through a building. In blue: its path and field of view.</em>
+</p>
+
 Manifold's SDK is a closed library, and each SDK release works with a certain
 range of Odin firmware. odinlib builds its bridge against several SDK releases
 in one install and uses the one that fits **your** device's firmware:
