@@ -10,6 +10,7 @@ picks the one that matches your device's firmware.
 
 from ._convert import cloud_to_points, decode_image, pose_to_matrix
 from ._detect import Detection, DetectionError, detect
+from .imu import ImuRecorder
 from ._sensor import OdinConnectionError, OdinSensor, OdinSessionError
 from ._versions import (
     FirmwareUnknown,
@@ -22,10 +23,11 @@ from ._versions import (
     select_sdk,
 )
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 __all__ = [
     "OdinSensor",
+    "ImuRecorder",
     "detect",
     "releases",
     "installed_releases",

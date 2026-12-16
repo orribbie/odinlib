@@ -21,6 +21,7 @@ from PIL import Image
 
 from ._convert import cloud_to_points, decode_image, pose_to_matrix
 from ._sensor import OdinConnectionError, OdinSensor
+from .imu import ImuRecorder
 from .voxel_map import VoxelMap
 
 POINT_SHAPES = ("square", "circle", "rounded", "diamond", "sparkle")
@@ -74,6 +75,7 @@ class OdinViewer:
         self._removed: deque[tuple[float, np.ndarray]] = deque()
         self._blocks: dict[int, object] = {}                    # viser handle of each block of the map
         self._latest = self._flash = self._path_handle = None
+        self._imu: ImuRecorder | None = None
         self._map = VoxelMap(voxel, carve_range)
         version = odin.get_version() or {}
         self._firmware = ".".join(str(part) for part in version.get("soc", ())) or "unknown"
@@ -114,6 +116,7 @@ class OdinViewer:
         with gui.add_folder("Save"):
             save_ply = gui.add_button("Save map (PLY)")
             save_device = gui.add_button("Save device map (.bin)")
+            self._imu_button = gui.add_button("Record IMU (CSV)")
             self._saved = gui.add_markdown("No map saved yet")
 
         # These run in viser's threads: they only leave a note for update().
@@ -122,6 +125,7 @@ class OdinViewer:
         reset.on_click(lambda _: self._requests.add("reset"))
         save_ply.on_click(lambda _: self._requests.add("ply"))
         save_device.on_click(lambda _: self._requests.add("device map"))
+        self._imu_button.on_click(lambda _: self._requests.add("imu"))
         look.on_click(lambda event: self._look(event.client))
 
     @property
@@ -138,7 +142,7 @@ class OdinViewer:
     def update(self) -> None:
         """Show what has arrived since the last call."""
         for request, handle in (("reset", self._reset), ("style", self._apply_style), ("ply", self._save_ply),
-                                ("device map", self._save_device_map)):
+                                ("device map", self._save_device_map), ("imu", self._toggle_imu)):
             if request in self._requests:
                 self._requests.discard(request)
                 handle()
@@ -322,6 +326,26 @@ class OdinViewer:
 
         threading.Thread(target=save, daemon=True).start()
 
+    def _toggle_imu(self) -> None:
+        """Start or stop recording every IMU sample to a CSV file."""
+        if self._imu is None:
+            os.makedirs(self._save_dir, exist_ok=True)
+            path = os.path.join(self._save_dir, time.strftime("odin_imu_%Y%m%d_%H%M%S.csv"))
+            self._imu = ImuRecorder(self._odin, path).start()
+            self._imu_button.label = "Stop recording the IMU"
+            self._saved.content = f"Recording the IMU to **{path}**"
+        else:
+            recorder, self._imu = self._imu, None
+            recorder.stop()
+            self._imu_button.label = "Record IMU (CSV)"
+            self._saved.content = (f"Saved **{recorder.path}** ({recorder.written:,} IMU samples, "
+                                   f"{recorder.missing} missing)")
+
+    def close(self) -> None:
+        """Finish an IMU recording that is still running."""
+        if self._imu is not None:
+            self._toggle_imu()
+
     # ------------------------------------------------------------------- status
 
     def _update_status(self) -> None:
@@ -335,6 +359,9 @@ class OdinViewer:
         if problem:
             lines.append(f"**{problem}**")
         full = ", full (reset to continue)" if len(self._map) >= self._max_points else ""
+        if self._imu is not None:
+            lines.append(f"Recording the IMU: {self._imu.written:,} samples, {self._imu.rate:.0f} per second, "
+                         f"{self._imu.missing} missing")
         lines.append(f"Map {len(self._map):,} voxels{full}  \nCarved {self._map.carved_total:,}, "
                      f"decayed {self._map.decayed_total:,}  \nCloud {self._cloud_points:,} points")
         if self._pose is not None:
@@ -408,7 +435,10 @@ def view(port: int = 8080, host: str = "0.0.0.0", map_mode: int = 1, relocalizat
         print(f"\nOpen http://localhost:{viewer.port} in a browser"
               + (f", or http://<address of this computer>:{viewer.port} on another one" if host == "0.0.0.0" else "")
               + ". Ctrl-C to stop.", flush=True)
-        viewer.run()
+        try:
+            viewer.run()
+        finally:
+            viewer.close()
     except KeyboardInterrupt:
         print("\nStopping the Odin...")
     finally:

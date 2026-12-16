@@ -132,6 +132,18 @@ class FakeOdin:
         return {"timestamp": stamp, "width": width, "height": height, "is_jpeg": True,
                 "data": np.frombuffer(buffer.getvalue(), np.uint8)}
 
+    def take_imu(self):
+        """The 400 Hz samples since the last call, by the stand-in's clock."""
+        first, last = getattr(self, "_imu_taken", 0), self._count(400)
+        self._imu_taken = last
+        index = np.arange(first, last)
+        stamps = (EPOCH + index * 2_500_000).astype(np.uint64)
+        accel = np.zeros((len(index), 3), np.float32)
+        accel[:, 2] = 9.81
+        return {"timestamp": stamps, "sequence": np.zeros(len(index), np.uint64),
+                "host_time": 1_700_000_000.0 + index * 0.0025, "accel": accel,
+                "gyro": np.zeros((len(index), 3), np.float32), "dropped": 0}
+
     def save_map(self, directory, file_name="map.bin", timeout_ms=0):
         self.saved.append((directory, file_name))
         return 0

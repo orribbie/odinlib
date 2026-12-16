@@ -245,6 +245,27 @@ def test_save_device_map(open_viewer, tmp_path):
     assert "--relocalization-map" in viewer._saved.content
 
 
+def test_record_imu(open_viewer, tmp_path):
+    viewer, run = open_viewer(FakeOdin(turning=False))
+    viewer._requests.add("imu")
+    run(0.1)
+    assert viewer._imu is not None and viewer._imu_button.label == "Stop recording the IMU"
+    run(2)
+    time.sleep(0.3)                                    # the recorder writes from its own thread
+    viewer._update_status()
+    assert "Recording the IMU" in viewer._status.content
+    viewer._requests.add("imu")
+    run(0.1)
+    saved = list((tmp_path / "maps").glob("odin_imu_*.csv"))
+    assert viewer._imu is None and len(saved) == 1 and saved[0].name in viewer._saved.content
+    lines = saved[0].read_text().splitlines()
+    assert lines[0].startswith("device_ts,host_time_s") and 700 < len(lines) - 1 <= 1000
+    viewer._requests.add("imu")
+    run(0.1)
+    viewer.close()                                     # a recording still running is finished
+    assert viewer._imu is None and len(list((tmp_path / "maps").glob("odin_imu_*.csv"))) >= 1
+
+
 # -------------------------------------------------------------------- status
 
 @pytest.mark.parametrize("options, text", [

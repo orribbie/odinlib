@@ -161,6 +161,22 @@ def test_two_sessions_in_one_program():
     assert odinlib.detect().versions["soc"]
 
 
+@slam_mode
+def test_imu_recording_has_every_sample(tmp_path):
+    path = tmp_path / "imu.csv"
+    code, output = run_program(f"""
+        import time, odinlib
+        with odinlib.OdinSensor() as odin, odinlib.ImuRecorder(odin, {str(path)!r}) as imu:
+            time.sleep(10)
+        print("IMU", imu.written, "samples", round(imu.rate, 1), "per second", imu.missing, "missing")
+    """)
+    assert code == 0 and "IMU" in output
+    stamps = [int(line.split(",")[0]) for line in path.read_text().splitlines()[1:]]
+    steps = [(b - a) / 1e6 for a, b in zip(stamps, stamps[1:])]
+    assert len(stamps) > 3500 and max(steps) < 1.5 * sorted(steps)[len(steps) // 2]       # no gap
+    assert " 0 missing" in output
+
+
 @raw_mode
 def test_raw_depth_is_in_metres_and_matches_the_cloud():
     code, output = run_program("""

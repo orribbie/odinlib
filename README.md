@@ -22,18 +22,19 @@ in one install and uses the one that fits **your** device's firmware:
 ("up to" excludes that version.) You can read your firmware with `odinlib
 detect`, described below.
 
-> **Status: 0.1.1, early.** Checked on Linux aarch64 (a Jetson) with one Odin 1
-> on firmware 0.12.0, using SDK 0.12.0:
-> - `odinlib detect`, with each of the four SDK releases
-> - SLAM mode: RGB, cloud and odometry at 10 Hz (14.5 Hz with `depth_odr=1`), IMU
->   and high-rate odometry at 400 Hz, several sessions in one program, saving the
->   map and the calibration file
-> - raw mode: depth and the organized depth cloud, in metres
+> **Status: 0.1.2, early.** Checked on Linux aarch64 (a Jetson) with one Odin 1,
+> on firmware 0.12.0 (SDK 0.12.0) and 0.14.1 (SDK 0.14.5):
+> - `odinlib detect`; on 0.12.0 each of the four SDK releases reads the firmware
+> - SLAM mode: RGB, cloud and odometry at 10 Hz, IMU and high-rate odometry at
+>   400 Hz, several sessions in one program
 > - stopping with `stop()`, Ctrl-C and SIGTERM, and at the end of a program
+> - on 0.14.1: recording the IMU, 24,057 samples in 60 s (401 per second) with
+>   none missing, and the browser view
+> - on 0.12.0: raw mode (depth and the organized depth cloud, in metres),
+>   `depth_odr=1` (14.5 Hz), and saving the map and the calibration file
 >
-> Not checked: the other SDK releases with the firmware they are for,
-> relocalization, `depth_odr=2`, the browser view with a device (only with a
-> simulated one), and x86-64. Reports are welcome.
+> Not checked: SDK 0.10.5 and 0.14.0 with the firmware they are for,
+> relocalization, `depth_odr=2`, and x86-64. Reports are welcome.
 
 ## Install
 
@@ -114,7 +115,7 @@ arrives because the sensor is covered. Ctrl-C stops it.
 | Show dynamic clearing | flash what is taken out in red |
 | Appearance | point shape (square, circle, rounded, diamond, sparkle), point size, flat or gradient shading, path and camera on or off |
 | Reset map, Look at the Odin | |
-| Save | the map as a PLY file, or the Odin's own map (.bin) to localize in later |
+| Save | the map as a PLY file, the Odin's own map (.bin) to localize in later, or every IMU sample as CSV (see below) |
 
 `odinlib view --help` lists the options, for example `--voxel 0.05` for a coarser
 map, `--relocalization-map FILE`, or `--host 127.0.0.1` to keep the view (and the
@@ -132,6 +133,39 @@ with OdinSensor() as odin:
 
 The map is also there on its own, without viser: `odinlib.voxel_map.VoxelMap`
 with `update()`, `carve()`, `decay()` and `points()`.
+
+## Record the IMU
+
+```bash
+odinlib record-imu -o imu.csv -d 60     # 60 s; without -d until Ctrl-C
+```
+
+Every sample is written, at the Odin's own rate: 401 per second on firmware
+0.14.1, with none missing (polling `get_imu()` loses about 2%). One line per
+sample, about 2 MB a minute:
+
+| Column | |
+|---|---|
+| `device_ts` | the Odin's timestamp, in ns. Use this for timing: samples arrive here in bursts |
+| `host_time_s` | when it arrived here, in s since 1970 |
+| `ax`, `ay`, `az` | acceleration, m/s² |
+| `gx`, `gy`, `gz` | rotation rate, rad/s |
+
+The browser view has the same under Save: **Record IMU (CSV)**. In a program:
+
+```python
+import time
+from odinlib import ImuRecorder, OdinSensor
+
+with OdinSensor() as odin, ImuRecorder(odin, "imu.csv") as imu:
+    time.sleep(60)                        # record while the program does other things
+print(imu.written, "samples,", imu.missing, "missing")
+```
+
+`ImuRecorder` counts as missing the samples that gaps in `device_ts` show. To
+handle the samples yourself, call `odin.take_imu()` every so often: it returns
+every sample since the last call (up to 30 s of them) as arrays. Only one part
+of a program should do that.
 
 ## Use
 
@@ -157,6 +191,7 @@ as a dictionary (numpy arrays inside) or `None` if none has arrived yet.
 | `get_odom_hf()` | the same at the IMU rate, if the firmware publishes it |
 | `get_cloud()` | SLAM cloud, world frame, Z up: `xyzrgba` (n, 7) int32, xyz in 0.1 mm |
 | `get_rgb()` | camera image: `data` (uint8, NV12 or JPEG, see `is_jpeg`), `width`, `height` |
+| `take_imu()` | every IMU sample since the last call, at the Odin's rate (about 400 Hz), which polling `get_imu()` cannot keep up with |
 | `get_imu()` | `accel` (m/s²), `gyro` (rad/s) |
 | `get_depth()`, `get_dtof_cloud()` | raw mode: depth image in metres, and organized depth cloud `xyz` (h, w, 3) in metres, camera frame. Unfiltered: weak and very near returns are included. The confidence and intensity images are not decoded, because Manifold's header and driver disagree about them |
 | `get_calib_file(directory)` | saves the device's `calib.yaml` (camera intrinsics, lidar-to-camera transform) there and returns its path |
@@ -185,7 +220,8 @@ image = decode_image(odin.get_rgb())           # (h, w, 3) RGB; needs Pillow: pi
 ```
 
 The map frame of the pose and the SLAM cloud is the Odin's own: Z up.
-`examples/print_pose.py` prints the pose and the frame rates.
+`examples/print_pose.py` prints the pose and the frame rates; `examples/record_imu.py`
+records the IMU.
 
 For depth, or to handle a failed connection yourself, call `start()`:
 

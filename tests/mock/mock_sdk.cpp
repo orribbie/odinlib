@@ -53,6 +53,21 @@ lidar_device_info_t device_info() {
 }
 
 void emit() {
+    // Four IMU samples per call, 2.5 ms apart (400 Hz), with the device's counter.
+    static imu_convert_data_t imu{};
+    lidar_data_t sample{};
+    sample.type = LIDAR_DT_RAW_IMU;
+    sample.stream.imageCount = 1;
+    sample.stream.imageList[0].pAddr = &imu;
+    sample.stream.imageList[0].length = sizeof(imu);
+    for (int i = 0; i < 4; ++i) {
+        imu.sequence += 1;
+        imu.stamp += 2500000;
+        imu.accel_z = 9.81f;
+        imu.gyro_x = 0.001f * static_cast<float>(imu.sequence % 1000);
+        data_cb.data_callback(&sample, data_cb.user_data);
+    }
+
     static ros_odom_convert_complete_t odom{};
     odom.timestamp_ns += 10000000;
     odom.pos[0] = 1500000;                    // micrometres: 1.5 m

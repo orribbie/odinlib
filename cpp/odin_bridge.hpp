@@ -210,6 +210,14 @@ struct ImuFrame {
     float gyro[3]  = {0, 0, 0};       // rad/s
     bool valid = false;
 };
+// One IMU sample as the device sent it, and when it arrived here.
+struct ImuSample {
+    uint64_t stamp = 0;               // ns, the device's clock
+    uint64_t sequence = 0;            // the device's counter
+    double host_time = 0.0;           // s since 1970, this computer's clock
+    float accel[3] = {0, 0, 0};       // m/s^2
+    float gyro[3]  = {0, 0, 0};       // rad/s
+};
 
 class OdinSensor {
 public:
@@ -476,6 +484,21 @@ public:
             imu_.gyro[0]  = u->gyro_x;  imu_.gyro[1]  = u->gyro_y;  imu_.gyro[2]  = u->gyro_z;
             imu_.valid = true;
             imu_count_++;
+            // Every sample is also kept for take_imu(): polling get_imu() misses some.
+            ImuSample sample;
+            sample.stamp = u->stamp;
+            sample.sequence = u->sequence;
+            sample.host_time = std::chrono::duration<double>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            std::copy(imu_.accel, imu_.accel + 3, sample.accel);
+            std::copy(imu_.gyro, imu_.gyro + 3, sample.gyro);
+            if (imu_samples_.size() >= imu_capacity_) {
+                // Nobody took them in time: let the oldest tenth go.
+                const size_t drop = std::max<size_t>(1, imu_capacity_ / 10);
+                imu_samples_.erase(imu_samples_.begin(), imu_samples_.begin() + drop);
+                imu_dropped_ += drop;
+            }
+            imu_samples_.push_back(sample);
             break;
         }
         default:
@@ -572,6 +595,46 @@ public:
         d["timestamp"] = f.ts;
         d["accel"] = py::array_t<float>(3, f.accel);
         d["gyro"]  = py::array_t<float>(3, f.gyro);
+        return d;
+    }
+
+    // Every IMU sample since the last call, in the order they arrived.
+    py::dict take_imu() {
+        std::vector<ImuSample> samples;
+        uint64_t dropped;
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            samples.swap(imu_samples_);
+            imu_samples_.reserve(std::min<size_t>(imu_capacity_, 2048));
+            dropped = imu_dropped_;
+            imu_dropped_ = 0;
+        }
+        const py::ssize_t n = static_cast<py::ssize_t>(samples.size());
+        py::array_t<uint64_t> stamp(n), sequence(n);
+        py::array_t<double> host_time(n);
+        py::array_t<float> accel({n, py::ssize_t(3)}), gyro({n, py::ssize_t(3)});
+        auto st = stamp.mutable_unchecked<1>();
+        auto sq = sequence.mutable_unchecked<1>();
+        auto ht = host_time.mutable_unchecked<1>();
+        auto ac = accel.mutable_unchecked<2>();
+        auto gy = gyro.mutable_unchecked<2>();
+        for (py::ssize_t i = 0; i < n; ++i) {
+            const ImuSample& sample = samples[static_cast<size_t>(i)];
+            st(i) = sample.stamp;
+            sq(i) = sample.sequence;
+            ht(i) = sample.host_time;
+            for (py::ssize_t axis = 0; axis < 3; ++axis) {
+                ac(i, axis) = sample.accel[axis];
+                gy(i, axis) = sample.gyro[axis];
+            }
+        }
+        py::dict d;
+        d["timestamp"] = stamp;
+        d["sequence"] = sequence;
+        d["host_time"] = host_time;
+        d["accel"] = accel;
+        d["gyro"] = gyro;
+        d["dropped"] = dropped;
         return d;
     }
 
@@ -709,6 +772,11 @@ private:
         rgb_.valid = cloud_.valid = depth_.valid = dtof_.valid = false;
         odom_.valid = odom_hf_.valid = imu_.valid = calib_valid_ = false;
         rgb_count_ = cloud_count_ = odom_count_ = depth_count_ = imu_count_ = odom_hf_count_ = 0;
+        imu_samples_.clear();
+        imu_dropped_ = 0;
+        // 30 s at 400 Hz unless the tests ask for less.
+        const char* buffer = std::getenv("ODINLIB_IMU_BUFFER");
+        imu_capacity_ = buffer && std::atol(buffer) > 0 ? static_cast<size_t>(std::atol(buffer)) : 12000;
     }
 
     void free_frames() {
@@ -717,6 +785,7 @@ private:
         cloud_ = {};
         depth_ = {};
         dtof_ = {};
+        imu_samples_ = {};
     }
 
     // End the session: let a connection or device call in progress finish, stop the
@@ -857,6 +926,9 @@ private:
     OdomFrame odom_;
     OdomFrame odom_hf_;
     ImuFrame imu_;
+    std::vector<ImuSample> imu_samples_;             // for take_imu()
+    size_t imu_capacity_ = 12000;
+    uint64_t imu_dropped_ = 0;
     lidar_calibration_t calib_{};
     bool calib_valid_ = false;
 
@@ -1027,6 +1099,8 @@ inline void bind(py::module_& m, const char* sdk_id) {
         .def("get_dtof_cloud", &OdinSensor::get_dtof_cloud,
              "Latest organized dToF cloud {timestamp,width,height,xyz(h,w,3) metres,confidence=None} or None")
         .def("get_imu", &OdinSensor::get_imu, "Latest IMU or None")
+        .def("take_imu", &OdinSensor::take_imu,
+             "Every IMU sample since the last call: timestamp, sequence, host_time, accel, gyro, dropped")
         .def("get_odom_hf", &OdinSensor::get_odom_hf,
              "Latest HIGH-FREQUENCY odometry (IMU rate) or None. Same fields "
              "as get_odom(). None if the firmware does not publish it.")

@@ -272,6 +272,14 @@ class OdinSensor:
         """IMU sample: timestamp, accel (m/s^2), gyro (rad/s)."""
         return self._native.get_imu()
 
+    def take_imu(self) -> dict:
+        """Every IMU sample that arrived since the last call, at the Odin's own rate (about 400 Hz),
+        which polling get_imu() cannot keep up with. Arrays of the same length: timestamp (ns, the
+        Odin's clock), sequence (the Odin's counter), host_time (s since 1970, when it arrived here),
+        accel (n, 3) in m/s², gyro (n, 3) in rad/s; and dropped: samples lost because the last
+        30 s were not taken in time. Only one part of a program should take them, e.g. an ImuRecorder."""
+        return self._native.take_imu()
+
     def get_calibration(self) -> dict | None:
         """Camera intrinsics (fx, fy, cx, cy, 3x3) and extrinsics (4x4) from the SDK, or None while it has
         no plausible values. Firmware 0.12.0 never provides them: use get_calib_file()."""

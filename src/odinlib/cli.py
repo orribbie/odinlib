@@ -1,9 +1,10 @@
-"""Command line: `odinlib info`, `odinlib detect` and `odinlib view`."""
+"""Command line: `odinlib info`, `odinlib detect`, `odinlib view` and `odinlib record-imu`."""
 
 from __future__ import annotations
 
 import argparse
 import sys
+import time
 
 from . import __version__
 from ._detect import detect
@@ -81,6 +82,16 @@ def _view(args: argparse.Namespace) -> int:
     return 0
 
 
+def _record_imu(args: argparse.Namespace) -> int:
+    from .imu import record_imu
+    try:
+        record_imu(args.output, args.seconds)
+    except OdinError as exc:
+        print(f"\n{exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="odinlib", description="Manifold Odin 1 driver")
     parser.add_argument("--version", action="version", version=f"odinlib {__version__}")
@@ -105,9 +116,15 @@ def main(argv: list[str] | None = None) -> int:
     start.add_argument("--trail-ttl", type=float, default=2.0, help="seconds until a trail vanishes (default 2)")
     start.add_argument("--point-shape", default="square", choices=("square", "circle", "rounded", "diamond", "sparkle"))
     start.add_argument("--point-scale", type=float, default=1.2, help="point size in voxels (default 1.2)")
+    imu = commands.add_parser("record-imu", help="record every IMU sample (about 400 Hz) to a CSV file")
+    imu.add_argument("-o", "--output", default=time.strftime("imu_%Y%m%d-%H%M%S.csv"),
+                     help="file to write (default imu_<date>-<time>.csv)")
+    imu.add_argument("-d", "--seconds", type=float, default=0.0, help="how long; 0 (default) until Ctrl-C")
     args = parser.parse_args(argv)
     if args.command == "info":
         return _info()
+    if args.command == "record-imu":
+        return _record_imu(args)
     if args.command == "view":
         return _view(args)
     return _detect(args.timeout, save=not args.no_save)
